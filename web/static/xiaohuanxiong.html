@@ -1,0 +1,562 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>小浣熊注册控制台 · RegisterHub</title>
+  <script>
+    try {
+      if (new URLSearchParams(window.location.search).get("embedded") === "1") {
+        document.documentElement.classList.add("embedded");
+      }
+    } catch (e) {}
+  </script>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --panel: #161b22;
+      --panel-2: #1c2330;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #58a6ff;
+      --accent-2: #3fb950;
+      --danger: #f85149;
+      --warn: #d29922;
+      --radius: 14px;
+    }
+    * { box-sizing: border-box; }
+    html.embedded .topbar { display: none; }
+    html.embedded .shell { padding-top: 12px; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: radial-gradient(1200px 600px at 10% -10%, #1f3a5f 0%, transparent 55%), var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+    }
+    .shell { max-width: 1260px; margin: 0 auto; padding: 28px 22px 60px; }
+    .topbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 24px; }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .logo {
+      width: 42px; height: 42px; border-radius: 12px;
+      background: linear-gradient(135deg, #58a6ff, #a371f7);
+      display: grid; place-items: center; font-weight: 800; color: #fff; font-size: 18px;
+      box-shadow: 0 8px 24px #58a6ff33;
+    }
+    h1 { font-size: 22px; margin: 0; letter-spacing: -0.3px; }
+    .subtitle { color: var(--muted); font-size: 13px; margin-top: 3px; }
+    .top-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+    .link-btn, .btn {
+      border: 1px solid var(--border); background: var(--panel); color: var(--text);
+      border-radius: 10px; padding: 9px 14px; font-size: 13px; cursor: pointer;
+      text-decoration: none; display: inline-flex; align-items: center; gap: 7px;
+      transition: border-color .15s ease, background .15s ease, transform .1s ease;
+    }
+    .link-btn:hover, .btn:hover { border-color: var(--accent); background: #1f2a3a; }
+    .btn:active { transform: translateY(1px); }
+    .btn.primary { background: var(--accent); border-color: var(--accent); color: #061321; font-weight: 700; }
+    .btn.primary:hover { background: #79b8ff; }
+    .btn.success { background: var(--accent-2); border-color: var(--accent-2); color: #07140a; font-weight: 700; }
+    .btn.success:hover { background: #56d364; }
+    .btn:disabled { opacity: .5; cursor: not-allowed; }
+    .layout { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+    @media (max-width: 980px) { .layout { grid-template-columns: 1fr; } }
+    .card {
+      background: linear-gradient(180deg, #171e29 0%, #141a22 100%);
+      border: 1px solid var(--border); border-radius: var(--radius);
+      box-shadow: 0 18px 50px #00000033; overflow: hidden;
+    }
+    .card-head { padding: 16px 18px 13px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; gap: 12px; align-items: center; }
+    .card-title { font-size: 15px; font-weight: 700; }
+    .card-desc { color: var(--muted); font-size: 12px; margin-top: 3px; line-height: 1.5; }
+    .card-body { padding: 18px; }
+    .notice {
+      display: flex; gap: 10px; padding: 12px 13px; margin-bottom: 16px;
+      background: #13233a; border: 1px solid #1f4b78; border-radius: 10px;
+      color: #c6d8ee; font-size: 12px; line-height: 1.65;
+    }
+    .notice b { color: #fff; }
+    .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 13px; }
+    @media (max-width: 560px) { .grid2 { grid-template-columns: 1fr; } }
+    .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 13px; }
+    .field:last-child { margin-bottom: 0; }
+    label { font-size: 12px; color: #c9d1d9; font-weight: 600; }
+    .hint { color: var(--muted); font-size: 11px; line-height: 1.5; }
+    input[type="text"], input[type="password"], input[type="number"], select {
+      width: 100%; padding: 11px 12px; border-radius: 9px; border: 1px solid var(--border);
+      background: #0b1017; color: var(--text); outline: none; font-size: 13px;
+    }
+    input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px #58a6ff22; }
+    .check-row { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #c9d1d9; margin-top: 4px; }
+    .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 18px; }
+    .status-line { display: flex; align-items: center; gap: 9px; font-size: 12px; color: var(--muted); margin-top: 12px; min-height: 18px; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+    .dot.running { background: var(--warn); box-shadow: 0 0 10px #d29922aa; animation: pulse 1.2s infinite; }
+    .dot.ok { background: var(--accent-2); box-shadow: 0 0 10px #3fb950aa; }
+    .dot.err { background: var(--danger); }
+    @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .35; } }
+    .log-box {
+      background: #070b10; border: 1px solid #21262d; border-radius: 10px;
+      min-height: 440px; max-height: 620px; overflow: auto; padding: 12px;
+      font-family: "Cascadia Code", Consolas, monospace; font-size: 12px; line-height: 1.65;
+    }
+    .log-line { white-space: pre-wrap; word-break: break-word; color: #c9d1d9; }
+    .log-line .ts { color: #6e7681; margin-right: 6px; }
+    .log-line.error { color: #ff7b72; }
+    .log-line.warn { color: #d29922; }
+    .log-line.ok { color: #56d364; }
+    .log-line.info { color: #a5d6ff; }
+    .empty-log { color: #6e7681; font-style: italic; }
+    .kv { display: grid; grid-template-columns: 110px 1fr; gap: 7px 10px; font-size: 12px; }
+    .kv .k { color: var(--muted); }
+    .kv .v { color: #d8e1eb; word-break: break-all; }
+    .footer-note { color: #6e7681; font-size: 11px; line-height: 1.6; margin-top: 14px; }
+    .export-panel { margin-top: 16px; border-top: 1px solid var(--border); padding-top: 13px; }
+    .export-head { display: flex; justify-content: space-between; align-items: center; font-size: 12px; font-weight: 700; color: #c9d1d9; margin-bottom: 8px; }
+    .export-list { display: flex; flex-direction: column; gap: 6px; max-height: 160px; overflow: auto; }
+    .export-row { display: flex; justify-content: space-between; gap: 10px; padding: 8px 9px; border: 1px solid #21262d; border-radius: 8px; background: #0b1017; font-size: 11px; }
+    .export-row .name { color: #a5d6ff; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .export-row .meta { color: #6e7681; white-space: nowrap; }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="logo">熊</div>
+        <div>
+          <h1>小浣熊注册控制台</h1>
+          <div class="subtitle">RegisterHub · Phone / JCSMS / SMS OTP</div>
+        </div>
+      </div>
+      <div class="top-actions">
+        <a class="link-btn" href="https://www.jcsms.cc/index/index/reg?invite_code=NK6EG7YK" target="_blank" rel="noreferrer">疾驰短信 · 注册邀请</a>
+        <a class="link-btn" href="/" target="_blank">主工作台</a>
+        <a class="link-btn" href="https://xiaohuanxiong.com/login" target="_blank">打开登录页</a>
+      </div>
+    </header>
+
+    <div class="layout">
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title">注册参数</div>
+            <div class="card-desc">手机号可手填；留空则使用疾驰短信 API 取号。验证码可手填，也可由疾驰短信自动轮询。</div>
+          </div>
+        </div>
+        <div class="card-body">
+          <div class="notice">
+            <div>ℹ️</div>
+            <div><b>站点规则：</b>小浣熊没有邮箱注册入口，手机号 + 短信验证码登录，未注册手机号会自动创建账号。疾驰短信接口需要 <b>fcToken</b>，取号和读码会按平台规则计费。</div>
+          </div>
+
+          <div class="grid2">
+            <div class="field">
+              <label for="phone">手机号（可选）</label>
+              <input id="phone" type="text" autocomplete="tel" placeholder="+86 139xxxxxxxx" />
+              <div class="hint">支持 +86 / +852 / +853 / +81；留空则调用疾驰短信取号。</div>
+            </div>
+            <div class="field">
+              <label for="sms_code">短信验证码（可选）</label>
+              <input id="sms_code" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="手填验证码，或留空自动取码" />
+              <div class="hint">手填模式：先在登录页发送验证码，再把收到的验证码填这里；留空且配置了疾驰短信 Token 时自动轮询。</div>
+            </div>
+          </div>
+
+          <div class="grid2">
+            <div class="field">
+              <label for="jcsms_token">疾驰短信 fcToken</label>
+              <input id="jcsms_token" type="password" autocomplete="off" placeholder="留空表示不修改已保存 Token" />
+              <div class="hint" id="token_hint">尚未保存 Token</div>
+            </div>
+            <div class="field">
+              <label for="jcsms_engine">取号引擎</label>
+              <select id="jcsms_engine">
+                <option value="card">卡商引擎 · getCardEnginePhone</option>
+                <option value="official">官方引擎 · getPhone</option>
+              </select>
+              <div class="hint">你的 curl 使用卡商引擎：project_id + code_id。</div>
+            </div>
+          </div>
+
+          <div class="grid2">
+            <div class="field">
+              <label for="jcsms_project_id">项目 ID · project_id</label>
+              <input id="jcsms_project_id" type="number" min="0" step="1" value="70973" placeholder="70973" />
+              <div class="hint">对应 curl 里的 `project_id=70973`。</div>
+            </div>
+            <div class="field">
+              <label for="jcsms_code_id">卡商 ID · code_id</label>
+              <input id="jcsms_code_id" type="number" min="0" step="1" value="1031208" placeholder="1031208" />
+              <div class="hint">对应 curl 里的 `code_id=1031208`，仅卡商引擎使用。</div>
+            </div>
+          </div>
+
+          <div class="grid2">
+            <div class="field">
+              <label for="jcsms_base_url">疾驰短信 API 地址</label>
+              <input id="jcsms_base_url" type="text" value="https://www.jcsms.cc" />
+              <div class="hint">一般保持默认。</div>
+            </div>
+            <div class="field">
+              <label for="jcsms_project_name">项目名称（官方引擎搜索用）</label>
+              <input id="jcsms_project_name" type="text" value="商汤科技" placeholder="商汤科技" />
+              <div class="hint">仅官方引擎在未填 project_id 时用于搜索。</div>
+            </div>
+          </div>
+
+          <div class="field" style="margin-top: 13px;">
+            <label for="register_count">连续注册数量</label>
+            <input id="register_count" type="number" min="1" max="500" step="1" value="1" />
+            <div class="hint">每个账号使用独立的 BrowserContext，不会继承上一个账号的登录态和 Cookie。</div>
+          </div>
+
+          <div class="check-row">
+            <input id="headless" type="checkbox" checked />
+            <label for="headless">无头模式运行（不弹出 Chrome 窗口）</label>
+          </div>
+          <div class="check-row">
+            <input id="clear_token" type="checkbox" />
+            <label for="clear_token">清除已保存的 fcToken</label>
+          </div>
+
+          <div class="actions">
+            <button class="btn" id="save_btn" type="button">保存配置</button>
+            <button class="btn" id="check_btn" type="button">检查接口配置</button>
+            <button class="btn success" id="run_btn" type="button">保存并开始注册</button>
+            <button class="btn" id="refresh_btn" type="button">刷新配置</button>
+            <button class="btn" id="download_btn" type="button">下载已导出 JSON</button>
+          </div>
+
+          <div class="status-line">
+            <span class="dot" id="status_dot"></span>
+            <span id="status_text">等待配置</span>
+          </div>
+          <div class="hint" id="jcsms_result" style="margin-top: 8px;"></div>
+
+          <div class="export-panel">
+            <div class="export-head">
+              <span>已导出账号 <span id="export_count">0</span></span>
+              <span class="hint">results/xiaohuanxiong_accounts.json</span>
+            </div>
+            <div class="export-list" id="export_list">
+              <div class="empty-log">暂无已导出账号</div>
+            </div>
+          </div>
+
+          <div class="footer-note">提示：Token 加密保存在本机 `config.json`（Windows DPAPI / Linux localv1）；界面只显示掩码。短信验证码是一次性数据，刷新后不会回显。注册成功后自动导出 `results/xiaohuanxiong/<uid>.json` 并汇总到 `results/xiaohuanxiong_accounts.json`。</div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title">运行日志</div>
+            <div class="card-desc">通过 RegisterHub 单线程任务管理器执行 `main.py --run xiaohuanxiong --count 1`。</div>
+          </div>
+          <button class="btn" id="clear_log_btn" type="button">清空日志</button>
+        </div>
+        <div class="card-body">
+          <div class="kv" style="margin-bottom: 12px;">
+            <div class="k">任务 ID</div><div class="v" id="job_id">—</div>
+            <div class="k">适配器</div><div class="v">xiaohuanxiong</div>
+            <div class="k">当前状态</div><div class="v" id="job_status">未启动</div>
+          </div>
+          <div class="log-box" id="log_box"><div class="empty-log">日志将在这里实时输出…</div></div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    let currentJobId = "";
+    let currentSource = null;
+    let pollTimer = null;
+
+    function setStatus(text, kind = "") {
+      $("status_text").textContent = text;
+      const dot = $("status_dot");
+      dot.className = "dot" + (kind ? " " + kind : "");
+    }
+
+    function setJobStatus(text, kind = "") {
+      $("job_status").textContent = text;
+      $("job_status").style.color = kind === "ok" ? "#3fb950" : kind === "err" ? "#f85149" : kind === "running" ? "#d29922" : "";
+    }
+
+    function appendLog(line, level = "info") {
+      const box = $("log_box");
+      if (box.querySelector(".empty-log")) box.innerHTML = "";
+      const div = document.createElement("div");
+      div.className = "log-line " + (level || "info");
+      const ts = document.createElement("span");
+      ts.className = "ts";
+      ts.textContent = new Date().toLocaleTimeString();
+      div.appendChild(ts);
+      div.appendChild(document.createTextNode(String(line || "")));
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+      while (box.childElementCount > 800) box.removeChild(box.firstElementChild);
+    }
+
+    function formPayload() {
+      const token = $("jcsms_token").value.trim();
+      const jcsms = {
+        base_url: $("jcsms_base_url").value.trim() || "https://www.jcsms.cc",
+        engine: $("jcsms_engine").value || "card",
+        project_name: $("jcsms_project_name").value.trim() || "商汤科技",
+        project_id: Number($("jcsms_project_id").value || 0),
+        code_id: Number($("jcsms_code_id").value || 0),
+      };
+      if (token) jcsms.token = token;
+      if ($("clear_token").checked) jcsms.clear_token = true;
+      return {
+        phone: $("phone").value.trim(),
+        sms_code: $("sms_code").value.trim(),
+        jcsms,
+      };
+    }
+
+    async function api(path, opts = {}) {
+      const res = await fetch(path, {
+        headers: { "Content-Type": "application/json" },
+        ...opts,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.ok === false) throw new Error(data.error || data.detail || ("HTTP " + res.status));
+      return data;
+    }
+
+    async function loadConfig() {
+      try {
+        const data = await api("/api/xiaohuanxiong/config");
+        const cfg = data.config || {};
+        $("phone").value = cfg.phone || "";
+        $("jcsms_engine").value = (cfg.jcsms && cfg.jcsms.engine) || "card";
+        $("jcsms_project_name").value = (cfg.jcsms && cfg.jcsms.project_name) || "商汤科技";
+        $("jcsms_project_id").value = (cfg.jcsms && cfg.jcsms.project_id) || 70973;
+        $("jcsms_code_id").value = (cfg.jcsms && cfg.jcsms.code_id) || 1031208;
+        $("jcsms_base_url").value = (cfg.jcsms && cfg.jcsms.base_url) || "https://www.jcsms.cc";
+        const hint = $("token_hint");
+        if (cfg.jcsms && cfg.jcsms.has_token) {
+          hint.textContent = "已保存 Token：" + (cfg.jcsms.token_hint || "***");
+        } else {
+          hint.textContent = "尚未保存 Token";
+        }
+        setStatus("配置已加载", "ok");
+      } catch (err) {
+        setStatus("配置加载失败：" + err.message, "err");
+      }
+    }
+
+    async function saveConfig() {
+      const btn = $("save_btn");
+      btn.disabled = true;
+      try {
+        const data = await api("/api/xiaohuanxiong/config", {
+          method: "POST",
+          body: JSON.stringify(formPayload()),
+        });
+        const cfg = data.config || {};
+        $("sms_code").value = "";
+        if (cfg.jcsms && cfg.jcsms.has_token) {
+          $("token_hint").textContent = "已保存 Token：" + (cfg.jcsms.token_hint || "***");
+        } else {
+          $("token_hint").textContent = "尚未保存 Token";
+        }
+        $("jcsms_token").value = "";
+        $("clear_token").checked = false;
+        setStatus("配置已保存", "ok");
+        return true;
+      } catch (err) {
+        setStatus("保存失败：" + err.message, "err");
+        return false;
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function checkJcsms() {
+      const ok = await saveConfig();
+      if (!ok) return;
+      setStatus("正在检查疾驰短信接口…", "running");
+      try {
+        const data = await api("/api/xiaohuanxiong/jcsms/check", { method: "POST", body: "{}" });
+        const balance = data.balance && data.balance.money != null ? ("余额 " + data.balance.money) : "";
+        const store = data.code_store_count != null ? ("卡商数 " + data.code_store_count) : "";
+        const found = data.code_id_found ? "code_id 校验通过" : "code_id 未在卡商列表中找到";
+        $("jcsms_result").textContent = [balance, store, found, data.balance_error || data.code_store_error || ""].filter(Boolean).join(" · ");
+        setStatus("接口配置检查完成", "ok");
+      } catch (err) {
+        $("jcsms_result").textContent = err.message;
+        setStatus("接口检查失败：" + err.message, "err");
+      }
+    }
+
+    function closeStream() {
+      if (currentSource) {
+        currentSource.close();
+        currentSource = null;
+      }
+      if (pollTimer) {
+        clearTimeout(pollTimer);
+        pollTimer = null;
+      }
+    }
+
+    function connectStream(jobId) {
+      closeStream();
+      currentJobId = jobId;
+      $("job_id").textContent = jobId;
+      setJobStatus("运行中", "running");
+      appendLog("[控制台] 已连接任务 " + jobId, "info");
+
+      if (!window.EventSource) {
+        pollJob();
+        return;
+      }
+      currentSource = new EventSource("/api/jobs/" + encodeURIComponent(jobId) + "/stream");
+      currentSource.onmessage = (event) => {
+        let payload;
+        try { payload = JSON.parse(event.data); } catch { return; }
+        if (payload.type === "log") {
+          appendLog(payload.text || "", payload.level || "info");
+        } else if (payload.type === "status") {
+          const st = payload.status || "unknown";
+          setJobStatus(st, st === "done" ? "ok" : st === "failed" || st === "error" ? "err" : "running");
+          if (st === "done" || st === "failed" || st === "error" || st === "stopped") {
+            appendLog("[控制台] 任务结束：status=" + st + (payload.returncode != null ? " returncode=" + payload.returncode : ""), st === "done" ? "ok" : "err");
+            closeStream();
+            refreshAccounts();
+          }
+        }
+      };
+      currentSource.onerror = () => {
+        if (currentJobId) {
+          appendLog("[控制台] SSE 连接中断，切换为轮询日志", "warn");
+          closeStream();
+          pollJob();
+        }
+      };
+    }
+
+    async function pollJob() {
+      if (!currentJobId) return;
+      const jobId = currentJobId;
+      try {
+        const res = await fetch("/api/jobs/" + encodeURIComponent(jobId) + "/log", { headers: { "Accept": "application/json" } });
+        const data = await res.json();
+        if (data.log) {
+          const box = $("log_box");
+          box.innerHTML = "";
+          String(data.log).split("\n").slice(-500).forEach((line) => appendLog(line, line.includes("[ERROR]") ? "error" : line.includes("[WARN]") ? "warn" : "info"));
+        }
+        const jobs = await fetch("/api/jobs").then(r => r.json());
+        const job = jobs.active_job && jobs.active_job.id === jobId ? jobs.active_job : (jobs.jobs || []).find(j => j.id === jobId);
+        if (job && job.status !== "running") {
+          setJobStatus(job.status, job.status === "done" ? "ok" : "err");
+          closeStream();
+          refreshAccounts();
+        } else {
+          pollTimer = setTimeout(pollJob, 2500);
+        }
+      } catch (err) {
+        pollTimer = setTimeout(pollJob, 3000);
+      }
+    }
+
+    async function startRegistration() {
+      const ok = await saveConfig();
+      if (!ok) return;
+      const runBtn = $("run_btn");
+      runBtn.disabled = true;
+      setStatus("正在启动作业…", "running");
+      try {
+        const data = await api("/api/run", {
+          method: "POST",
+          body: JSON.stringify({
+            adapter: "xiaohuanxiong",
+            count: Math.max(1, Math.min(500, Number($("register_count").value || 1))),
+            headless: $("headless").checked,
+          }),
+        });
+        const job = data.job || {};
+        if (!job.id) throw new Error("未返回 job id");
+        setStatus("作业已启动", "running");
+        connectStream(job.id);
+      } catch (err) {
+        setStatus("启动失败：" + err.message, "err");
+        appendLog("[控制台] 启动失败：" + err.message, "error");
+      } finally {
+        runBtn.disabled = false;
+      }
+    }
+
+    async function refreshAccounts() {
+      try {
+        const data = await fetch("/api/xiaohuanxiong/accounts").then(r => r.json());
+        const accounts = data.accounts || [];
+        $("export_count").textContent = String(accounts.length);
+        const list = $("export_list");
+        if (!accounts.length) {
+          list.innerHTML = '<div class="empty-log">暂无已导出账号</div>';
+          return;
+        }
+        list.innerHTML = "";
+        accounts.slice().reverse().forEach((item) => {
+          const row = document.createElement("div");
+          row.className = "export-row";
+          const name = document.createElement("span");
+          name.className = "name";
+          name.textContent = (item.name || "未命名") + " · " + (item.user_id || item.id || "");
+          const meta = document.createElement("span");
+          meta.className = "meta";
+          meta.textContent = item.expires_at ? new Date(Number(item.expires_at)).toLocaleDateString() : "无到期时间";
+          row.appendChild(name);
+          row.appendChild(meta);
+          list.appendChild(row);
+        });
+      } catch (err) {
+        $("export_list").innerHTML = '<div class="empty-log">读取导出记录失败：' + err.message + "</div>";
+      }
+    }
+
+    async function downloadAccounts() {
+      try {
+        const data = await fetch("/api/xiaohuanxiong/accounts").then(r => r.json());
+        const accounts = data.accounts || [];
+        if (!accounts.length) {
+          setStatus("暂无可下载的已注册账号 JSON", "err");
+          return;
+        }
+        const payload = { accounts };
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" });
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = "xiaohuanxiong_accounts.json";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+        setStatus("已下载 " + accounts.length + " 条账号 JSON", "ok");
+      } catch (err) {
+        setStatus("下载失败：" + err.message, "err");
+      }
+    }
+
+    $("save_btn").addEventListener("click", saveConfig);
+    $("check_btn").addEventListener("click", checkJcsms);
+    $("run_btn").addEventListener("click", startRegistration);
+    $("refresh_btn").addEventListener("click", () => { loadConfig(); refreshAccounts(); });
+    $("download_btn").addEventListener("click", downloadAccounts);
+    $("clear_log_btn").addEventListener("click", () => {
+      $("log_box").innerHTML = '<div class="empty-log">日志将在这里实时输出…</div>';
+    });
+
+    loadConfig();
+    refreshAccounts();
+  </script>
+</body>
+</html>

@@ -34,6 +34,58 @@
 
 ---
 
+## 一键部署
+
+### Windows（推荐）
+
+```bat
+git clone https://github.com/opensosen-ai/RegisterHub-xiaohuanxiong.git
+cd RegisterHub-xiaohuanxiong
+py -3 -m pip install -r requirements.txt
+py -3 -m playwright install chromium
+run_web.bat
+```
+
+`run_web.bat` 会自动从 `config.example.json` 初始化 `config.json`，启动工作台并打开 `http://127.0.0.1:18886`。
+
+### Linux / macOS
+
+```bash
+git clone https://github.com/opensosen-ai/RegisterHub-xiaohuanxiong.git
+cd RegisterHub-xiaohuanxiong
+python3 -m pip install -r requirements.txt
+python3 -m playwright install chromium
+chmod +x run_web.sh
+./run_web.sh
+```
+
+> 只想先打开 Web 界面、暂时不跑浏览器适配器时，可以先执行 `run_web.bat`；真正开始注册前再安装 Playwright 和 Chrome 内核即可。
+
+启动后建议先执行一次环境体检：
+
+```bash
+python main.py doctor
+```
+
+---
+
+## 推荐资源与邀请码
+
+### 疾驰短信（小浣熊注册接码）
+
+- 注册邀请链接：<https://www.jcsms.cc/index/index/reg?invite_code=NK6EG7YK>
+- 邀请码：`NK6EG7YK`
+- 使用方式：注册后在我的 Token 页面生成 `fcToken`，填入小浣熊控制台的「疾驰短信 fcToken」字段。
+
+### 中转站（OpenAI 兼容）
+
+- 注册链接：<https://newapi.opensosen.com/sign-up?aff=fNkM>
+- 国模 0.2 倍率，无峰谷计价
+- GPT 原生不降智 0.1
+- 可对公开票，无税点
+
+---
+
 ## 为什么选择 RegisterHub？
 
 传统自动化脚本往往只有命令行黑框、硬绑死单个网站、或者强依赖一整套 Docker / 第三方收费打码接码平台。**RegisterHub 开源社区版** 把整套生产级工作台做成**零 Docker、零 Node.js、纯 Python 标准库驱动**，开箱即用：
@@ -110,7 +162,7 @@ AI 将自动安装依赖、嗅探本地代理端口、生成 `config.json`、跑
 
 ```bash
 # 1. 克隆仓库并安装 Python 依赖
-git clone https://github.com/waw666waw666/RegisterHub.git
+git clone https://github.com/opensosen-ai/RegisterHub-xiaohuanxiong.git
 cd RegisterHub
 pip install -r requirements.txt
 
@@ -128,6 +180,59 @@ python main.py --web --open
 python main.py doctor       # 运行真机可执行体检（Python / OpenCV / Chrome / 读写权限）
 python main.py --run demo   # 3 秒跑通离线靶场，产物原子落盘至 results/accounts.txt
 ```
+
+### 小浣熊注册使用
+
+启动 Web 工作台后，主工作台左侧导航「工作台」分组最上方的「小浣熊注册」可直接打开内嵌控制台，也可访问 `http://127.0.0.1:18886/xiaohuanxiong`。导航中同时提供「疾驰短信 · 注册邀请」按钮，跳转 `https://www.jcsms.cc/index/index/reg?invite_code=NK6EG7YK`。
+
+使用步骤：
+
+1. **准备接码账号**：通过上方疾驰短信邀请链接注册，在「我的 Token」页面复制 `fcToken`。
+2. **打开控制台**：点击主工作台左侧「小浣熊注册」。
+3. **填写配置**：
+   - `疾驰短信 fcToken`：粘贴刚复制的 Token
+   - `取号引擎`：选择「卡商引擎 · getCardEnginePhone」
+   - `项目 ID`：`70973`
+   - `卡商 ID`：`1031208`（如果该卡商下线，适配器会从当前可用卡商中自动回退）
+   - `连续注册数量`：按需填写
+4. **检查接口**：点击「检查接口配置」，确认余额和 `code_id` 状态。
+5. **开始注册**：点击「保存并开始注册」，在右侧查看实时日志。
+6. **下载账号**：注册成功后，在「账号资产」页面点击「下载小浣熊 JSON」，或直接使用：
+   `results/xiaohuanxiong_accounts.json`
+
+注册成功后账号会按 [xiaohuanxiong2api](https://github.com/haoxinyu1/xiaohuanxiong2api) 的 `data/accounts.json` 格式导出到 `results/xiaohuanxiong/<uid>.json`，并汇总到可直接导入的 `results/xiaohuanxiong_accounts.json`。
+
+```json
+{
+  "accounts": [
+    {
+      "id": "user-<user_id>",
+      "name": "小浣熊-1",
+      "user_id": "<user_id>",
+      "access_token": "eyJhbGci…",
+      "refresh_token": "eyJhbGci…",
+      "expires_at": 1798544227000,
+      "enabled": true,
+      "priority": 100,
+      "last_refresh_at": 0,
+      "cooldown_until": 0,
+      "last_error": ""
+    }
+  ]
+}
+```
+
+卡商引擎的默认配置对应：
+
+```text
+engine=card
+project_id=70973
+code_id=1031208
+```
+
+将 `results/xiaohuanxiong_accounts.json` 直接复制为 `xiaohuanxiong2api/data/accounts.json` 即可导入；如果目标文件已有账号，把 `accounts` 数组合并过去即可。主工作台「账号资产」页面新增了「下载小浣熊 JSON」按钮，可直接下载同一份导入文件。
+
+每次取号会写入 `results/jcsms_leases.json` 作为释放台账；注册成功、失败或任务被取消都会调用疾驰 `releasePhone`，取消或崩溃遗留的号码会在下次 Web 任务启动/停止时补释放。
 
 ---
 
@@ -182,7 +287,7 @@ RegisterHub/
 │   ├── scaffold.py        # 适配器自动探测与脚手架生成引擎
 │   └── exporter.py        # Bitwarden / 1Password / CSV / JSON 标准资产导出器
 ├── skills/                # 5 套内置可在线编辑 AI Agent 工程技能 (*.md)
-├── sites/                 # 纯净示范适配器（_template / demo_site / automation_exercise）
+├── sites/                 # 站点适配器（xiaohuanxiong / demo_site / automation_exercise）
 ├── web/                   # 纯标准库 HTTP/SSE 后端 (server.py / studio_bridge.py) 与前端产物 (dist/)
 ├── docs/                  # 视窗标定文档与界面实景截图
 ├── tests/                 # 72 项单元与回归自动化测试套件
@@ -224,7 +329,7 @@ RegisterHub/
 
 ## 内置示范适配器 & 官方独立实战派生矩阵
 
-主仓库保持 **100% 纯净（零商业站点硬编码）**，开箱自带 `demo`（离线 Base64 靶场）、`automation_exercise`（公开多步测试靶场）和 `_template` 标准模板。  
+主仓库保持 **100% 纯净（零商业站点硬编码）**，开箱自带 `demo`（离线 Base64 靶场）与 `automation_exercise`（公开多步测试靶场）。
 高频平台的完整实战方案已解耦为 5 个独立开源仓库，开箱即用：
 
 | 独立开源实战项目 | 核心架构与技术特性 | 仓库直达 |
@@ -250,7 +355,7 @@ RegisterHub/
 | **失败分诊与软失败回炉** | ❌ 仅黑匣子日志与截图查看 | ✅ **自动区分死号 / 限流软失败，软失败一键原子回炉重跑** |
 | **商业打码 API 协议桥接** | ❌ 仅离线 OpenCV 滑块 + 人工协同 | ✅ **原生集成 CapSolver / 2Captcha / YesCaptcha 自动取票** |
 | **实时告警与下游网关纳管** | ❌ 仅本地台账 + CSV / JSON / Bitwarden 导出 | ✅ **企微 / 飞书 / Telegram / Discord 告警 + One-API / New-API / gpt-load 批量导出** |
-| **多认证栈范本与极速打新** | ✅ 3 个纯净示范基准（另附 5 个独立开源派生仓） | ✅ **3 套核心对抗范本（纯协议 / OpenCV 滑块 / Clerk OTP）+ `_template.py` 标准脚手架** |
+| **多认证栈范本与极速打新** | ✅ 3 个纯净示范基准（另附 5 个独立开源派生仓） | ✅ **3 套核心对抗范本（纯协议 / OpenCV 滑块 / Clerk OTP）+ `core/scaffold.py` 标准脚手架** |
 
 > 个人体验与单路开发，直接用本开源社区版即可；如需 **AutoRegister Pro** 演示、授权或站点定制交流，欢迎直接进群：  
 > **QQ 交流群：`1130324020`** ｜ **Discord：[点击加入社区](https://discord.gg/USnVJ9YQX)**

@@ -5,6 +5,7 @@ Converts accounts.txt into standard CSV, JSON, and Bitwarden/1Password importabl
 import csv
 import io
 import json
+import re
 from pathlib import Path
 from datetime import datetime
 from typing import List, Dict, Any
@@ -114,6 +115,83 @@ def export_to_bitwarden(accounts: List[Dict[str, str]], out_path: Path):
         })
     with interprocess_file_lock(out_path):
         atomic_write_text_safe(out_path, buf.getvalue())
+
+
+def export_xiaohuanxiong_account(record: Dict[str, Any], out_dir: str = "results") -> Dict[str, str]:
+    """Persist one account in xiaohuanxiong2api's `data/accounts.json` format.
+
+    Reference: https://github.com/haoxinyu1/xiaohuanxiong2api
+    Required fields are: id, name, user_id, access_token, refresh_token,
+    expires_at (milliseconds), enabled, priority, last_refresh_at,
+    cooldown_until, last_error.
+
+    Writes:
+      - results/xiaohuanxiong/<uid>.json : one account record
+      - results/xiaohuanxiong_account.json : latest {"accounts": [record]}
+      - results/xiaohuanxiong_accounts.json : import-ready {"accounts": [...]}
+    """
+    account = record.get("account") if isinstance(record.get("account"), dict) else {}
+    auth = record.get("auth") if isinstance(record.get("auth"), dict) else {}
+    uid = str(account.get("uid") or "").strip()
+    nickname = str(account.get("nickname") or "").strip() or "小浣熊-1"
+    try:
+        expires_at = int(auth.get("expiresAt") or 0)
+    except (TypeError, ValueError):
+        expires_at = 0
+    # xiaohuanxiong2api expects milliseconds; accept seconds from our adapter
+    # and also pass through already-millisecond values.
+    if 0 < expires_at < 10_000_000_000:
+        expires_at *= 1000
+    id_part = uid if uid.startswith("user-") else f"user-{uid}" if uid else f"acct-{datetime.now().strftime('%Y%m%d%H%M%S')}"
+    item = {
+        "id": id_part,
+        "name": nickname,
+        "user_id": uid,
+        "access_token": str(auth.get("accessToken") or ""),
+        "refresh_token": str(auth.get("refreshToken") or ""),
+        "expires_at": expires_at,
+        "enabled": True,
+        "priority": 100,
+        "last_refresh_at": 0,
+        "cooldown_until": 0,
+        "last_error": "",
+    }
+    fallback = re.sub(r"[^0-9A-Za-z_.-]+", "_", uid).strip("._") or f"account_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+    root = Path(out_dir)
+    per_dir = root / "xiaohuanxiong"
+    per_dir.mkdir(parents=True, exist_ok=True)
+    per_path = per_dir / f"{fallback}.json"
+    atomic_write_text_safe(per_path, json.dumps(item, ensure_ascii=False, indent=2) + "\n")
+    latest_path = root / "xiaohuanxiong_account.json"
+    atomic_write_text_safe(latest_path, json.dumps({"accounts": [item]}, ensure_ascii=False, indent=2) + "\n")
+
+    aggregate_path = root / "xiaohuanxiong_accounts.json"
+    with interprocess_file_lock(aggregate_path):
+        existing: List[Any] = []
+        if aggregate_path.is_file():
+            try:
+                raw = json.loads(aggregate_path.read_text(encoding="utf-8"))
+                if isinstance(raw, dict) and isinstance(raw.get("accounts"), list):
+                    existing = [x for x in raw["accounts"] if isinstance(x, dict)]
+                elif isinstance(raw, list):
+                    # Migrate the old list format if present.
+                    existing = [x for x in raw if isinstance(x, dict) and "access_token" in x]
+            except Exception:
+                existing = []
+        replaced = False
+        for idx, old in enumerate(existing):
+            if str(old.get("user_id") or "") == uid and uid:
+                existing[idx] = item
+                replaced = True
+                break
+        if not replaced:
+            existing.append(item)
+        atomic_write_text_safe(
+            aggregate_path,
+            json.dumps({"accounts": existing}, ensure_ascii=False, indent=2) + "\n",
+        )
+
+    return {"account_file": str(per_path), "latest_file": str(latest_path), "aggregate_file": str(aggregate_path)}
 
 
 def run_export(fmt: str = "csv", input_file: str = "results/accounts.txt", out_dir: str = "results") -> Path:

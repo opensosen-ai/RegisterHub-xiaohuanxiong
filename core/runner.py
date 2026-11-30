@@ -328,80 +328,96 @@ class StandardRunner:
             if self.cdp_endpoint:
                 self.log("info", f"Connecting to external fingerprint browser at {self.cdp_endpoint}...")
                 browser = connect_fingerprint_browser(p, self.cdp_endpoint)
-                context = browser.contexts[0] if browser.contexts else browser.new_context(viewport={"width": 1280, "height": 800})
             else:
                 browser = self._launch_browser(p)
-                context = browser.new_context(
-                    no_viewport=True
-                )
 
-            if self.enable_stealth:
-                apply_stealth_to_context(context)
-                self.log("info", "Anti-fingerprint masking scripts injected into context.")
+            def _new_isolated_context():
+                """Every account gets a brand-new browser context.
 
-            if not (self.config.get("browser") or {}).get("allow_private_targets"):
-                self._attach_context_ssrf_guard(context)
+                Sharing one context across accounts leaks cookies, localStorage
+                and the previous site's logged-in session into the next run.
+                """
+                context = browser.new_context(no_viewport=True)
+                if self.enable_stealth:
+                    apply_stealth_to_context(context)
+                    self.log("info", "Anti-fingerprint masking scripts injected into isolated context.")
+                if not (self.config.get("browser") or {}).get("allow_private_targets"):
+                    self._attach_context_ssrf_guard(context)
+                if getattr(self, "_calibrated_zoom", None) and not self.headless:
+                    try:
+                        from core.calibrator import build_zoom_init_script
+                        context.add_init_script(build_zoom_init_script(self._calibrated_zoom))
+                    except Exception:
+                        pass
+                return context
 
-            if getattr(self, "_calibrated_zoom", None) and not self.headless:
+            try:
+                for idx in range(1, count + 1):
+                    self.log("info", f"=== Processing task [{idx}/{count}] ===")
+                    context = None
+                    page = None
+                    adapter = None
+                    task_start = time.time()
+
+                    try:
+                        context = _new_isolated_context()
+                        page = context.new_page()
+                        page.set_default_timeout(self.timeout_ms)
+                        adapter = adapter_cls(page, context, self.config)
+                        ok = adapter.run()
+                        elapsed = round(time.time() - task_start, 2)
+                        if ok:
+                            self.log("success", f"Task [{idx}/{count}] finished successfully in {elapsed}s!")
+                            self.save_success(adapter.account_data, site_name=site_name)
+                            success_count += 1
+                            if not self.headless:
+                                time.sleep(2)
+                        else:
+                            snap = self.capture_snapshot(page, f"task_{idx}_failed")
+                            self.log("warn", f"Task [{idx}/{count}] failed after {elapsed}s.")
+                            self.save_failed("Form submission returned False", adapter.account_data, snap, site_name=site_name)
+                            if not self.headless:
+                                self.log("info", "Keeping window visible for 5 seconds for review...")
+                                time.sleep(5)
+                    except Exception as e:
+                        elapsed = round(time.time() - task_start, 2)
+                        snap = self.capture_snapshot(page, f"task_{idx}_exception") if page is not None else None
+                        self.log("error", f"Task [{idx}/{count}] encountered exception after {elapsed}s: {e}")
+                        acc_data = getattr(adapter, "account_data", {}) if adapter is not None else {}
+                        self.save_failed(str(e), acc_data, snap, site_name=site_name)
+                        if not self.headless:
+                            self.log("info", "Keeping window visible for 6 seconds before closing...")
+                            time.sleep(6)
+                    finally:
+                        mc = getattr(adapter, "mail_client", None) if adapter is not None else None
+                        if mc is not None and callable(getattr(mc, "release", None)):
+                            try:
+                                mc.release()
+                            except Exception:
+                                pass
+                        if page is not None:
+                            try:
+                                page.close()
+                            except Exception:
+                                pass
+                        if context is not None:
+                            try:
+                                context.close()
+                            except Exception:
+                                pass
+                    if idx < count:
+                        try:
+                            delay_s = max(0.0, min(120.0, float((self.config.get("defaults") or {}).get("delay_between_s") or 0.0)))
+                        except (TypeError, ValueError):
+                            delay_s = 0.0
+                        if delay_s > 0:
+                            self.log("info", f"Waiting {delay_s:.1f}s cooldown before next account...")
+                            time.sleep(delay_s)
+            finally:
                 try:
-                    from core.calibrator import build_zoom_init_script
-                    context.add_init_script(build_zoom_init_script(self._calibrated_zoom))
+                    browser.close()
                 except Exception:
                     pass
-            
-            for idx in range(1, count + 1):
-                self.log("info", f"=== Processing task [{idx}/{count}] ===")
-                page = context.new_page()
-                page.set_default_timeout(self.timeout_ms)
-                adapter = None
-                task_start = time.time()
-                
-                try:
-                    adapter = adapter_cls(page, context, self.config)
-                    ok = adapter.run()
-                    elapsed = round(time.time() - task_start, 2)
-                    if ok:
-                        self.log("success", f"Task [{idx}/{count}] finished successfully in {elapsed}s!")
-                        self.save_success(adapter.account_data, site_name=site_name)
-                        success_count += 1
-                        if not self.headless:
-                            time.sleep(2)
-                    else:
-                        snap = self.capture_snapshot(page, f"task_{idx}_failed")
-                        self.log("warn", f"Task [{idx}/{count}] failed after {elapsed}s.")
-                        self.save_failed("Form submission returned False", adapter.account_data, snap, site_name=site_name)
-                        if not self.headless:
-                            self.log("info", "Keeping window visible for 5 seconds for review...")
-                            time.sleep(5)
-                except Exception as e:
-                    elapsed = round(time.time() - task_start, 2)
-                    snap = self.capture_snapshot(page, f"task_{idx}_exception")
-                    self.log("error", f"Task [{idx}/{count}] encountered exception after {elapsed}s: {e}")
-                    acc_data = getattr(adapter, "account_data", {}) if adapter is not None else {}
-                    self.save_failed(str(e), acc_data, snap, site_name=site_name)
-                    if not self.headless:
-                        self.log("info", "Keeping window visible for 6 seconds before closing...")
-                        time.sleep(6)
-                finally:
-                    mc = getattr(adapter, "mail_client", None) if adapter is not None else None
-                    if mc is not None and callable(getattr(mc, "release", None)):
-                        try:
-                            mc.release()
-                        except Exception:
-                            pass
-                    page.close()
-                if idx < count:
-                    try:
-                        delay_s = max(0.0, min(120.0, float((self.config.get("defaults") or {}).get("delay_between_s") or 0.0)))
-                    except (TypeError, ValueError):
-                        delay_s = 0.0
-                    if delay_s > 0:
-                        self.log("info", f"Waiting {delay_s:.1f}s cooldown before next account...")
-                        time.sleep(delay_s)
-
-            if not self.cdp_endpoint:
-                context.close()
-            browser.close()
 
         self.log("info", f"Session completed. Success: {success_count}/{count}")
         if success_count > 0 and not os.environ.get("REGISTERHUB_NO_BANNER", "").strip():

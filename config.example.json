@@ -15,7 +15,9 @@
   "defaults": {
     "country": "US",
     "password_length": 14,
-    "use_disposable_mail": true
+    "use_disposable_mail": true,
+    "phone": "",
+    "sms_code": ""
   },
   "mail": {
     "provider": "tempmail",
@@ -23,5 +25,13 @@
     "imap_port": 993,
     "imap_user": "",
     "imap_password": ""
+  },
+  "jcsms": {
+    "token": "",
+    "base_url": "https://www.jcsms.cc",
+    "engine": "card",
+    "project_id": 70973,
+    "code_id": 1031208,
+    "project_name": "商汤科技"
   }
 }

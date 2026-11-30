@@ -238,6 +238,12 @@ class _LiteJobManager:
             job = _LiteJob(jid, adapter, count)
             self._jobs[jid] = job
 
+        # Clean stale leases left by a previous cancelled/crashed process.
+        try:
+            release_pending_jcsms_leases("before_start")
+        except Exception:
+            pass
+
         env = os.environ.copy()
         env["PYTHONUTF8"] = "1"
         env["PYTHONIOENCODING"] = "utf-8"
@@ -306,6 +312,12 @@ class _LiteJobManager:
             proc = job.proc
         _kill_process_tree(pid, proc)
         job.append(f"[RegisterHub] Stopped process tree by user (PID={pid})", "warn")
+        try:
+            rel = release_pending_jcsms_leases("job_stopped")
+            if rel.get("released"):
+                job.append(f"[RegisterHub] 已释放被取消任务占用的号码: {rel.get('released')} 个", "ok")
+        except Exception as exc:
+            job.append(f"[RegisterHub] 取消后释放号码失败: {exc}", "error")
         job.finish("stopped", proc.returncode if proc else -1)
         return {"ok": True, "status": "stopped"}
 
@@ -465,6 +477,8 @@ def _load_raw_config_dict() -> Dict[str, Any]:
             "use_disposable_mail": True,
             "delay_between_s": 0.0,
             "captcha_enable_cv_slider": True,
+            "phone": "",
+            "sms_code": "",
         },
         "mail": {
             "provider": "tempmail",
@@ -473,19 +487,29 @@ def _load_raw_config_dict() -> Dict[str, Any]:
             "imap_user": "",
             "imap_password": "",
         },
+        "jcsms": {
+            "token": "",
+            "base_url": "https://www.jcsms.cc",
+            "engine": "card",
+            "project_id": 70973,
+            "code_id": 1031208,
+            "project_name": "商汤科技",
+        },
     }
     if not CONFIG_FILE.exists():
         return default_cfg
     try:
         raw = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
         if isinstance(raw, dict):
-            raw_browser = raw.get("browser") or {}
-            raw_defaults = raw.get("defaults") or {}
-            raw_mail = raw.get("mail") or {}
+            raw_browser = raw.get("browser") if isinstance(raw.get("browser"), dict) else {}
+            raw_defaults = raw.get("defaults") if isinstance(raw.get("defaults"), dict) else {}
+            raw_mail = raw.get("mail") if isinstance(raw.get("mail"), dict) else {}
+            raw_jcsms = raw.get("jcsms") if isinstance(raw.get("jcsms"), dict) else {}
             merged = dict(default_cfg)
             merged["browser"] = {**default_cfg["browser"], **raw_browser}
             merged["defaults"] = {**default_cfg["defaults"], **raw_defaults}
             merged["mail"] = {**default_cfg["mail"], **raw_mail}
+            merged["jcsms"] = {**default_cfg["jcsms"], **raw_jcsms}
             if "proxy_mode" not in raw_browser:
                 merged["browser"]["proxy_mode"] = "proxy" if str(merged["browser"].get("proxy") or "").strip() else "direct"
             if "provider" not in raw_mail:
@@ -513,10 +537,76 @@ def load_config_dict() -> Dict[str, Any]:
     safe = json.loads(json.dumps(cfg))
     if safe.get("mail", {}).get("imap_password"):
         safe["mail"]["imap_password"] = "***"
+    if safe.get("defaults", {}).get("sms_code"):
+        # A one-time SMS code must never be echoed back to the browser.
+        safe["defaults"]["sms_code"] = ""
+    raw_jcsms = safe.get("jcsms") or {}
+    if raw_jcsms.get("token"):
+        from core.secrets import mask_secret
+
+        raw_jcsms["token"] = mask_secret(str(raw_jcsms["token"]))
     raw_px = str((safe.get("browser") or {}).get("proxy") or "").strip()
     if raw_px:
         safe["browser"]["proxy"] = mask_proxy_url(raw_px)
     return safe
+
+
+def _plain_jcsms_token(raw: Any) -> str:
+    """Decrypt DPAPI/localv1 tokens; plaintext legacy values pass through."""
+    token = str(raw or "").strip()
+    if not token:
+        return ""
+    if token.startswith(("dpapi:", "localv1:")):
+        try:
+            from core.secrets import unprotect_secret
+
+            return unprotect_secret(token)
+        except Exception:
+            return ""
+    return token
+
+
+def release_pending_jcsms_leases(reason: str = "") -> Dict[str, Any]:
+    """Release numbers left behind by a killed/cancelled web job."""
+    try:
+        from core.sms_leases import release_all_leases
+
+        cfg = _load_raw_config_dict()
+        j = cfg.get("jcsms") or {}
+        token = _plain_jcsms_token(j.get("token"))
+        if not token:
+            return {"ok": False, "released": 0, "failed": 0, "error": "未配置 fcToken"}
+        return release_all_leases(
+            RESULTS_DIR,
+            token,
+            base_url=str(j.get("base_url") or "https://www.jcsms.cc"),
+        )
+    except Exception as exc:
+        return {"ok": False, "released": 0, "failed": 0, "error": str(exc)}
+
+
+def xiaohuanxiong_public_config() -> Dict[str, Any]:
+    """Return the settings needed by the Xiaohuanxiong console, with secrets masked."""
+    cfg = _load_raw_config_dict()
+    defaults = cfg.get("defaults") or {}
+    jcsms = cfg.get("jcsms") or {}
+    token = _plain_jcsms_token(jcsms.get("token"))
+    from core.secrets import mask_secret
+
+    return {
+        "adapter": "xiaohuanxiong",
+        "phone": str(defaults.get("phone") or ""),
+        "sms_code": "",
+        "jcsms": {
+            "base_url": str(jcsms.get("base_url") or "https://www.jcsms.cc"),
+            "engine": str(jcsms.get("engine") or "card"),
+            "project_id": int(jcsms.get("project_id") if jcsms.get("project_id") is not None else 70973),
+            "code_id": int(jcsms.get("code_id") if jcsms.get("code_id") is not None else 1031208),
+            "project_name": str(jcsms.get("project_name") or "商汤科技"),
+            "has_token": bool(token),
+            "token_hint": mask_secret(token) if token else "",
+        },
+    }
 
 
 def save_config_dict(updates: Dict[str, Any]) -> Dict[str, Any]:
@@ -586,6 +676,36 @@ def save_config_dict(updates: Dict[str, Any]) -> Dict[str, Any]:
         pw = str(updates["imap_password"] or "")
         if pw != "***":
             m["imap_password"] = pw
+
+    if "phone" in updates:
+        d["phone"] = str(updates["phone"] or "").strip()
+    if "sms_code" in updates:
+        d["sms_code"] = str(updates["sms_code"] or "").strip()
+
+    if isinstance(updates.get("jcsms"), dict):
+        j = cfg.setdefault("jcsms", {})
+        inc = updates["jcsms"]
+        if "base_url" in inc and str(inc.get("base_url") or "").strip():
+            j["base_url"] = str(inc["base_url"]).strip()
+        if "engine" in inc:
+            eng = str(inc.get("engine") or "card").strip().lower()
+            if eng in ("card", "official"):
+                j["engine"] = eng
+        if "project_name" in inc:
+            j["project_name"] = str(inc.get("project_name") or "商汤科技").strip() or "商汤科技"
+        if "project_id" in inc:
+            j["project_id"] = _safe_int_param(inc.get("project_id"), 70973, 0, 2_147_483_647)
+        if "code_id" in inc:
+            j["code_id"] = _safe_int_param(inc.get("code_id"), 1031208, 0, 2_147_483_647)
+        if bool(inc.get("clear_token")):
+            j["token"] = ""
+        elif "token" in inc:
+            token = str(inc.get("token") or "").strip()
+            # Keep stored token when the UI sends back a masked placeholder.
+            if token and token != "***" and "*" not in token:
+                from core.secrets import protect_secret
+
+                j["token"] = protect_secret(token)
 
     from core.locks import atomic_write_text_safe, interprocess_file_lock
 
@@ -1178,6 +1298,36 @@ class LiteRequestHandler(BaseHTTPRequestHandler):
             self._send_json(load_config_dict())
             return
 
+        if path == "/api/xiaohuanxiong/config":
+            self._send_json({"ok": True, "config": xiaohuanxiong_public_config()})
+            return
+
+        if path == "/api/xiaohuanxiong/accounts":
+            aggregate = RESULTS_DIR / "xiaohuanxiong_accounts.json"
+            latest = RESULTS_DIR / "xiaohuanxiong_account.json"
+            accounts = []
+            if aggregate.is_file():
+                try:
+                    raw = json.loads(aggregate.read_text(encoding="utf-8"))
+                    if isinstance(raw, dict) and isinstance(raw.get("accounts"), list):
+                        accounts = [x for x in raw["accounts"] if isinstance(x, dict)]
+                    elif isinstance(raw, list):
+                        accounts = [x for x in raw if isinstance(x, dict)]
+                except Exception:
+                    accounts = []
+            latest_obj = None
+            if latest.is_file():
+                try:
+                    raw_latest = json.loads(latest.read_text(encoding="utf-8"))
+                    if isinstance(raw_latest, dict) and isinstance(raw_latest.get("accounts"), list) and raw_latest["accounts"]:
+                        latest_obj = raw_latest["accounts"][0] if isinstance(raw_latest["accounts"][0], dict) else raw_latest
+                    else:
+                        latest_obj = raw_latest if isinstance(raw_latest, dict) else None
+                except Exception:
+                    latest_obj = None
+            self._send_json({"ok": True, "count": len(accounts), "accounts": accounts, "latest": latest_obj})
+            return
+
         if path == "/api/adapters":
             self._send_json({"adapters": list_community_adapters()})
             return
@@ -1490,6 +1640,10 @@ class LiteRequestHandler(BaseHTTPRequestHandler):
             self._send_json({"error": "API endpoint not found"}, status=404)
             return
 
+        if path in ("/xiaohuanxiong", "/xiaohuanxiong/", "/xhx"):
+            self._serve_static("xiaohuanxiong.html")
+            return
+
         has_dist = (DIST_DIR / "index.html").is_file()
         if path == "/favicon.ico":
             if (STATIC_DIR / "favicon.ico").exists():
@@ -1535,6 +1689,34 @@ class LiteRequestHandler(BaseHTTPRequestHandler):
             try:
                 saved = save_config_dict(body)
                 self._send_json({"ok": True, "config": saved})
+            except Exception as e:
+                self._send_json({"ok": False, "error": str(e)}, status=400)
+            return
+
+        if path == "/api/xiaohuanxiong/config":
+            try:
+                save_config_dict(body)
+                self._send_json({"ok": True, "config": xiaohuanxiong_public_config()})
+            except Exception as e:
+                self._send_json({"ok": False, "error": str(e)}, status=400)
+            return
+
+        if path == "/api/xiaohuanxiong/jcsms/check":
+            try:
+                cfg = _load_raw_config_dict()
+                j = cfg.get("jcsms") or {}
+                token = _plain_jcsms_token(j.get("token"))
+                if not token:
+                    self._send_json({"ok": False, "error": "未配置疾驰短信 fcToken"}, status=400)
+                    return
+                from core.sms_jcsms import JcsmsClient
+
+                client = JcsmsClient(token, base_url=str(j.get("base_url") or "https://www.jcsms.cc"))
+                res = client.check_config(
+                    int(j.get("project_id") or 70973),
+                    int(j.get("code_id") or 1031208),
+                )
+                self._send_json(res)
             except Exception as e:
                 self._send_json({"ok": False, "error": str(e)}, status=400)
             return
@@ -2347,6 +2529,10 @@ def start_server(host: str = "127.0.0.1", port: int = 18886, open_browser: bool 
         print("  Community & Pro: QQ Group 1130324020 | Discord https://discord.gg/USnVJ9YQX")
         print("  GitHub (Star!):  https://github.com/waw666waw666/RegisterHub")
     print("=" * 68, flush=True)
+    try:
+        release_pending_jcsms_leases("server_start")
+    except Exception:
+        pass
     if open_browser:
         threading.Thread(
             target=_open_browser_when_ready,
@@ -2360,6 +2546,10 @@ def start_server(host: str = "127.0.0.1", port: int = 18886, open_browser: bool 
     finally:
         agent_manager.stop_all()
         job_manager.stop_all()
+        try:
+            release_pending_jcsms_leases("server_stop")
+        except Exception:
+            pass
         srv.server_close()
 
 
